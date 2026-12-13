@@ -1,8 +1,8 @@
-import { GM } from "\$";
 import { BiliSelectors } from "../constants";
-import { $, $$, $H, append, attrs, create, observe, on,  style } from "../utils/dom";
+import { $, $$, $H, append, attrs, create, observe, on } from "../utils/dom";
+import { isEnabled, isSettingsReady, onSettingsChanged, readWords, writeWords } from "../settings";
 
-const DEFAULT_WORDS = 'awsl;草'
+const ROW_CLASS = 'awsl-fast-barrage'
 
 const ButtonStyle = {
   'height': '28px',
@@ -20,32 +20,58 @@ const ButtonStyle = {
   'color': '#ffffff',
 }
 
-// MutationObserver 的回调是异步的：await GM.getValue 期间页面可能继续变动，
+// MutationObserver 的回调是异步的：await 读取词条期间页面可能继续变动，
 // 没有这个标记的话同一块发送区会被并发注入多行按钮。
 let injecting = false
 
-observe(document.body, async () => {
+const removeInjected = (): void => {
+  $$(document, `.${ROW_CLASS}`).forEach((row) => row.remove())
+  $$(document, `${BiliSelectors.barrageSendingArea}[awsl="yes"]`).forEach((composer) => {
+    attrs(composer as HTMLElement, { awsl: null })
+  })
+}
+
+const sync = async (): Promise<void> => {
+  if(!isSettingsReady() || !isEnabled('fastBarrage')) return
   if(injecting) return
 
   const player = $(document, BiliSelectors.player)
   if(!player) return
 
-  const composer = $(document, `${BiliSelectors.barrageSendingArea}:not([awsl="yes"])`);
+  const composer = $(document, `${BiliSelectors.barrageSendingArea}:not([awsl="yes"])`) as HTMLElement | null
   if(!composer) return
 
   injecting = true
   try {
-    const words = (await GM.getValue('words', DEFAULT_WORDS)).split(';').filter(t => !!t)
+    const words = (await readWords()).split(';').filter(t => !!t)
 
-    const success = injectButtons(composer as HTMLElement, words)
+    const success = injectButtons(composer, words)
     if(success) {
-      attrs(composer as HTMLElement, {'awsl': 'yes'})
+      attrs(composer, {'awsl': 'yes'})
     }
   } catch (error) {
-    console.error('[bili-awsl] failed to read barrage words', error)
+    console.error('[bili-awsl] failed to inject barrage buttons', error)
   } finally {
     injecting = false
   }
+}
+
+// 开关或词条变化后整行重建，保证按钮和当前设置一致
+const rebuild = async (): Promise<void> => {
+  removeInjected()
+  await sync()
+}
+
+observe(document.body, () => {
+  void sync()
+})
+
+onSettingsChanged(() => {
+  if(!isSettingsReady() || !isEnabled('fastBarrage')) {
+    removeInjected()
+    return
+  }
+  void rebuild()
 })
 
 interface IComposeBar {
@@ -62,7 +88,7 @@ const injectButtons = (container: HTMLElement, words: string[]): boolean => {
     return false
   }
 
-  const FastBarrageWords = append(container, () => create('div', [], {
+  const FastBarrageWords = append(container, () => create('div', [ROW_CLASS], {
     style: {
       'display': 'flex',
       'flex-wrap': 'wrap',
@@ -120,12 +146,11 @@ const createConfigButton = () => {
   });
 
   on(button, 'click', async () => {
-    const defaultValue = await GM.getValue('words', '')
+    const defaultValue = await readWords()
     const words = window.prompt('输入多个短语，以 ; 分隔\nEnter multiple phrases, separated by ";"', defaultValue)
     if(words && words.trim() !== '') {
-      await GM.setValue('words', words)
-      // TODO: more insensitive way
-      window.location.reload()
+      // 保存后由 settings 广播触发重建，不需要刷新页面
+      await writeWords(words)
     }
   })
 
