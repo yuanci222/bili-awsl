@@ -20,18 +20,31 @@ const ButtonStyle = {
   'color': '#ffffff',
 }
 
+// MutationObserver 的回调是异步的：await GM.getValue 期间页面可能继续变动，
+// 没有这个标记的话同一块发送区会被并发注入多行按钮。
+let injecting = false
+
 observe(document.body, async () => {
+  if(injecting) return
+
   const player = $(document, BiliSelectors.player)
   if(!player) return
 
   const composer = $(document, `${BiliSelectors.barrageSendingArea}:not([awsl="yes"])`);
   if(!composer) return
-  
-  const words = (await GM.getValue('words', DEFAULT_WORDS)).split(';').filter(t => !!t)
 
-  const success = injectButtons(composer as HTMLElement, words)
-  if(success) {
-    attrs(composer as HTMLElement, {'awsl': 'yes'})
+  injecting = true
+  try {
+    const words = (await GM.getValue('words', DEFAULT_WORDS)).split(';').filter(t => !!t)
+
+    const success = injectButtons(composer as HTMLElement, words)
+    if(success) {
+      attrs(composer as HTMLElement, {'awsl': 'yes'})
+    }
+  } catch (error) {
+    console.error('[bili-awsl] failed to read barrage words', error)
+  } finally {
+    injecting = false
   }
 })
 

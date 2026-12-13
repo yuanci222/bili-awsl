@@ -4,30 +4,39 @@ on:
   push:
     tags: [ 'v*' ]
 
+permissions:
+  contents: write
+
 jobs:
   release:
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v2
-        with:
-          fetch-depth: 2
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v2
+      # 仓库用 pnpm-lock.yaml 锁版本，这里必须用 pnpm 安装；
+      # pnpm 7 与提交的 lockfileVersion 5.4 对应，才能 --frozen-lockfile 保证可复现。
+      - uses: pnpm/action-setup@v4
         with:
-          node-version: '16'
+          version: 7.33.7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
 
       - name: Install dependencies
-        run: npm install
+        run: pnpm install --frozen-lockfile
 
-      - name: Build
-        run: npm run build
+      - name: Build and test
+        run: pnpm test
 
-      - uses: benjlevesque/short-sha@v1.2
+      - name: Short sha
         id: short-sha
+        run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - name: Publish
-        uses: crazy-max/ghaction-github-pages@v2
+        uses: crazy-max/ghaction-github-pages@v5
         with:
           target_branch: release
           keep_history: true

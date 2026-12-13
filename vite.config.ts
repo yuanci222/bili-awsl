@@ -12,7 +12,9 @@ export default defineConfig({
         author: 'yuanci222',
         match: ['https://*.bilibili.com/*'],
         icon: undefined,
-        grant: 'GM.getValue'
+        // 显式声明脚本用到的所有 GM API：打包后 `GM.getValue` 会被改写成别名，
+        // 插件的 autoGrant 扫描不到，必须在这里列出，否则线上脚本拿不到对应 API。
+        grant: ['GM.getValue', 'GM.setValue'],
       },
     }),
   ],

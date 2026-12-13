@@ -1,9 +1,7 @@
-type Selectors = 'player' | 'toolbar' | 'sharePanel' | 'wideModeButton' | 'wideModeButtonActivated' | 'barrageSendButton' | 'barrageInput' | 'barrageSendingArea' | 'adBlockTip' | 'avatar' | 'leftEntry' | 'downloadClientTrigger'
+type Selectors = 'player' | 'wideModeButton' | 'wideModeButtonActivated' | 'barrageSendButton' | 'barrageInput' | 'barrageSendingArea' | 'adBlockTip' | 'avatar' | 'leftEntry' | 'downloadClientTrigger'
 
 export const BiliSelectors: Record<Selectors, string> = {
   player: '#bilibili-player',
-  toolbar: '.arc_toolbar_report',
-  sharePanel: '.share_dropdown',
   wideModeButton: '.bpx-player-ctrl-wide',
   wideModeButtonActivated: 'bpx-state-entered',
   barrageInput: '.bpx-player-dm-input',
@@ -14,4 +12,3 @@ export const BiliSelectors: Record<Selectors, string> = {
   leftEntry: '.left-entry',
   downloadClientTrigger: '.download-client-trigger',
 }
-

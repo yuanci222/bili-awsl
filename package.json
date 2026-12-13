@@ -1,12 +1,13 @@
 {
   "name": "bili-awsl",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Auto AWSLing for Bilibili",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "pnpm build && node --test tests/userscript.test.mjs"
   },
   "keywords": [
     "tampermonkey",
@@ -14,7 +15,7 @@
     "B站"
   ],
   "devDependencies": {
-    "@vitejs/plugin-react-swc": "^3.0.0",
+    "jsdom": "^26.1.0",
     "typescript": "^5.0.2",
     "vite": "^4.2.1",
     "vite-plugin-monkey": "^3.0.3"
