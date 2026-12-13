@@ -9,6 +9,7 @@ import {
   writeWords,
 } from '../settings'
 import type { ToggleKey } from '../settings'
+import { editWordsDialog } from './word_editor'
 
 const registered: string[] = []
 
@@ -30,8 +31,8 @@ const captionFor = (key: ToggleKey): string => {
 
 const editWords = async (): Promise<void> => {
   const current = await readWords()
-  const words = window.prompt('输入多个短语，以 ; 分隔\nEnter multiple phrases, separated by ";"', current)
-  if (!words || words.trim() === '') return
+  const words = await editWordsDialog(current)
+  if (words === null) return
   await writeWords(words)
 }
 

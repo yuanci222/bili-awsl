@@ -14,12 +14,17 @@ const pkg = JSON.parse(readFileSync(`${root}package.json`, 'utf8'))
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const FIXTURE = `
+  <div class="bpx-player-container" data-screen="normal"></div>
   <div id="bilibili-player">
     <button class="bpx-player-ctrl-wide"></button>
     <div class="bpx-player-sending-area">
+      <div class="bpx-player-dm-root"></div>
       <input class="bpx-player-dm-input" />
       <button class="bpx-player-dm-btn-send">发送</button>
     </div>
+  </div>
+  <div class="bpx-player-control-bottom">
+    <div class="bpx-player-control-bottom-right"></div>
   </div>
   <div class="bili-header">
     <ul class="left-entry">
@@ -80,7 +85,7 @@ const createPage = ({ gmDelay = 0, storedToggles } = {}) => {
 
   window.eval(bundle)
 
-  const injectedRows = () => document.querySelectorAll('.bpx-player-sending-area > div')
+  const injectedRows = () => document.querySelectorAll('.bpx-player-sending-area > .awsl-fast-barrage')
   const customizeButtons = () => [...document.querySelectorAll('.bpx-player-sending-area button')]
     .filter((button) => button.textContent.includes('自定义'))
   const wordButtons = () => [...document.querySelectorAll('.bpx-player-sending-area button')]
@@ -89,6 +94,14 @@ const createPage = ({ gmDelay = 0, storedToggles } = {}) => {
     const command = menuCommands.get(caption)
     assert.ok(command, `缺少菜单命令：${caption}`)
     command()
+    await delay(60)
+  }
+  const submitWordEditor = async (value) => {
+    await delay(30)
+    const textarea = document.querySelector('.awsl-word-editor textarea')
+    assert.ok(textarea, '自定义短语对话框应使用 textarea')
+    textarea.value = value
+    document.querySelector('.awsl-word-editor-confirm').click()
     await delay(60)
   }
   const remoteToggles = (toggles) => {
@@ -107,6 +120,7 @@ const createPage = ({ gmDelay = 0, storedToggles } = {}) => {
     injectedRows,
     customizeButtons,
     wordButtons,
+    submitWordEditor,
     wideClicks: () => wideClicks,
   }
 }
@@ -191,8 +205,8 @@ test('菜单修改短语会立即重建按钮且不刷新页面', async () => {
   const page = createPage()
   await delay(120)
 
-  page.window.prompt = () => 'aa;bb'
   await page.clickMenu('自定义弹幕短语…')
+  await page.submitWordEditor('aa;bb')
 
   assert.equal(page.injectedRows().length, 1)
   assert.ok(page.wordButtons().includes('aa'))
@@ -204,12 +218,25 @@ test('页内自定义按钮同样即时生效', async () => {
   const page = createPage()
   await delay(120)
 
-  page.window.prompt = () => 'x;y'
   page.customizeButtons()[0].click()
-  await delay(80)
+  await page.submitWordEditor('x;y')
 
   assert.ok(page.wordButtons().includes('x'))
   assert.ok(page.wordButtons().includes('y'))
+})
+
+test('自定义短语对话框提供多行输入并支持取消', async () => {
+  const page = createPage()
+  await delay(120)
+  const before = page.store.words
+  await page.clickMenu('自定义弹幕短语…')
+  const textarea = page.document.querySelector('.awsl-word-editor textarea')
+  assert.ok(textarea)
+  assert.equal(textarea.value, before)
+  page.document.querySelector('.awsl-word-editor-cancel').click()
+  await delay(30)
+  assert.equal(page.store.words, before)
+  assert.equal(page.document.querySelector('.awsl-word-editor'), null)
 })
 
 test('关闭追剧入口会恢复下载按钮', async () => {
@@ -250,4 +277,102 @@ test('其他标签页修改设置会同步到当前页', async () => {
 
   assert.equal(page.injectedRows().length, 0)
   assert.ok(page.menuCommands.has('快捷弹幕：关'))
+})
+
+test('全屏下快捷弹幕改为按需展开，退出后恢复流内布局', async () => {
+  const page = createPage()
+  await delay(120)
+
+  const doc = page.document
+  const container = doc.querySelector('.bpx-player-container')
+  const row = doc.querySelector('.awsl-fast-barrage')
+  const style = doc.getElementById('awsl-fast-barrage-style')
+
+  assert.ok(container)
+  assert.ok(row)
+  assert.ok(style, '没有注入浮层样式')
+  assert.match(style.textContent, /awsl-fast-barrage-trigger/)
+  assert.match(style.textContent, /border-width: 0/)
+  assert.match(style.textContent, /pointer-events: none/)
+  assert.ok(container.classList.contains('awsl-fast-barrage-active'))
+  assert.ok(!row.classList.contains('awsl-fast-barrage-overlay'))
+
+  container.setAttribute('data-screen', 'web')
+  await delay(100)
+  assert.ok(row.classList.contains('awsl-fast-barrage-overlay'))
+  assert.ok(container.classList.contains('awsl-fast-barrage-fullscreen'))
+  assert.ok(!row.classList.contains('awsl-fast-barrage-open'))
+
+  const trigger = doc.querySelector('.awsl-fast-barrage-trigger')
+  assert.ok(trigger, '没有创建触发按钮')
+  assert.equal(trigger.parentElement.className, 'bpx-player-dm-root')
+
+  trigger.click()
+  await delay(80)
+  assert.ok(row.classList.contains('awsl-fast-barrage-open'))
+  assert.ok(container.classList.contains('awsl-fast-barrage-panel-open'))
+  assert.equal(container.style.getPropertyValue('--awsl-control-lift'), '8px')
+
+  // 点短语应发送并自动收起面板
+  const wordButton = [...row.querySelectorAll('button')].find((button) => button.textContent.trim() === 'awsl')
+  assert.ok(wordButton)
+  wordButton.click()
+  await delay(50)
+  assert.ok(!row.classList.contains('awsl-fast-barrage-open'))
+  assert.ok(!container.classList.contains('awsl-fast-barrage-panel-open'))
+  assert.equal(container.style.getPropertyValue('--awsl-control-lift'), '')
+
+  // 控件隐藏时面板保持打开（否则鼠标经过进度条会误关）
+  trigger.click()
+  await delay(50)
+  assert.ok(row.classList.contains('awsl-fast-barrage-open'))
+  container.classList.add('bpx-state-no-cursor')
+  await delay(100)
+  assert.ok(row.classList.contains('awsl-fast-barrage-open'))
+
+  // 鼠标移出面板区域后自动关闭
+  page.document.dispatchEvent(new page.window.MouseEvent('pointermove', { bubbles: true, clientX: 500, clientY: 500 }))
+  await delay(450)
+  assert.ok(!row.classList.contains('awsl-fast-barrage-open'))
+  assert.ok(!container.classList.contains('awsl-fast-barrage-panel-open'))
+
+  container.setAttribute('data-screen', 'wide')
+  await delay(100)
+  assert.ok(!row.classList.contains('awsl-fast-barrage-overlay'))
+  assert.ok(!container.classList.contains('awsl-fast-barrage-fullscreen'))
+})
+
+test('宽屏按外层播放器基准加快捷行高度，右栏同步下移，普通模式还原', async () => {
+  const page = createPage()
+  await delay(120)
+
+  const doc = page.document
+  const container = doc.querySelector('.bpx-player-container')
+  const player = doc.querySelector('#bilibili-player')
+  const row = doc.querySelector('.awsl-fast-barrage')
+  const wrap = doc.createElement('div')
+  wrap.id = 'playerWrap'
+  doc.body.append(wrap)
+  const above = doc.createElement('div')
+  above.className = 'video-pod-above-modules'
+  doc.body.append(above)
+
+  const size = (height, width = 1000) => ({ x: 0, y: 0, width, height, top: 0, left: 0, right: width, bottom: height })
+  // #playerWrap 是 B 站布局占位容器，高度不随 4:3 视频元素膨胀。
+  player.getBoundingClientRect = () => size(1033)
+  wrap.getBoundingClientRect = () => size(800)
+  row.getBoundingClientRect = () => size(52)
+
+  container.setAttribute('data-screen', 'wide')
+  page.window.dispatchEvent(new page.window.Event('resize'))
+  await delay(80)
+  assert.equal(player.style.height, '852px')
+  assert.equal(wrap.style.height, '852px')
+  assert.equal(above.style.marginTop, '52px')
+
+  container.setAttribute('data-screen', 'normal')
+  page.window.dispatchEvent(new page.window.Event('resize'))
+  await delay(80)
+  assert.equal(player.style.height, '852px')
+  assert.equal(above.style.marginTop, '')
 })
